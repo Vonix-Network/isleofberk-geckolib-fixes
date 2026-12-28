@@ -57,9 +57,16 @@ Preparing isleofberkgeckolibfixes.mixins.json (1)
 Mixing AnimationControllerProcessMixin from isleofberkgeckolibfixes.mixins.json into software.bernie.geckolib3.core.controller.AnimationController
 ```
 
-The two runs differ only by the presence of the release jar. Full logs are kept
-in the build scratch under `gecko-harness/{run-nofix2.log,run-withfix.log}` and
-`gecko-harness/run/logs/debug.log`.
+Run C — same harness with the previously published CF `1.0.0-rc1` jar (HEAD +
+post-`getAnimation` invoke + post-`saveSnapshotsForAnimation` hooks): Mixin
+applied (`Mixing AnimationControllerProcessMixin ...`) but the scenario still
+failed with the identical line-479 NPE. rc1's hooks run before the in-process
+`currentAnimation` replacement or are skipped on ongoing transitions, which is
+exactly the gap 1.0.0 closes.
+
+The runs differ only by the companion jar present. Full logs are kept in the
+build scratch under `gecko-harness/{run-nofix2.log,run-withfix-final.log,run-rc1.log}`
+and `gecko-evidence/`.
 
 ## 4. Not yet evidenced
 
