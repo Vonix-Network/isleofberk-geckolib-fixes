@@ -13,8 +13,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = ROOT / "src" / "main"
 FIXTURES = ROOT / "src" / "test" / "fixtures"
-EXPECTED_JAR_NAME = "isleofberk-geckolib-fixes-0.1.0-beta.3.jar"
-EXPECTED_VERSION = "0.1.0-beta.3"
+EXPECTED_JAR_NAME = "isleofberk-geckolib-fixes-1.0.0.jar"
+EXPECTED_VERSION = "1.0.0"
 MOD_ID = "isleofberkgeckolibfixes"
 MIXIN_JSON = "isleofberkgeckolibfixes.mixins.json"
 REFMAP = "isleofberkgeckolibfixes.refmap.json"
@@ -23,9 +23,9 @@ PROCESS_DESCRIPTOR = (
     "process(DLsoftware/bernie/geckolib3/core/event/predicate/AnimationEvent;"
     "Ljava/util/List;Ljava/util/Map;Lsoftware/bernie/geckolib3/core/molang/MolangParser;Z)V"
 )
-SAVE_SNAPSHOTS_TARGET = (
+TRANSITION_LOOP_TARGET = (
     "Lsoftware/bernie/geckolib3/core/controller/AnimationController;"
-    "saveSnapshotsForAnimation(Lsoftware/bernie/geckolib3/core/builder/Animation;Ljava/util/Map;)V"
+    "setAnimTime(Lsoftware/bernie/geckolib3/core/molang/MolangParser;D)V"
 )
 
 FORBIDDEN_SOURCE_NEEDLES = [
@@ -82,8 +82,11 @@ def verify_sources() -> list[str]:
     mixin_text = mixin.read_text(encoding="utf-8")
     if PROCESS_DESCRIPTOR not in mixin_text:
         raise CheckError("mixin is missing the exact process descriptor")
-    if SAVE_SNAPSHOTS_TARGET not in mixin_text:
-        raise CheckError("mixin is missing the saveSnapshotsForAnimation INVOKE target")
+    if TRANSITION_LOOP_TARGET not in mixin_text:
+        raise CheckError("mixin is missing the setAnimTime pre-transition-loop INVOKE target")
+    if "saveSnapshotsForAnimation(Lsoftware/bernie/geckolib3/core/builder/Animation;Ljava/util/Map;)V" in mixin_text \
+            and "setAnimTime(Lsoftware/bernie/geckolib3/core/molang/MolangParser;D)V" not in mixin_text:
+        raise CheckError("mixin still hooks only the transition-start saveSnapshotsForAnimation call")
     if "@Pseudo" in mixin_text:
         raise CheckError("mixin uses @Pseudo; compile-classpath GeckoLib target must be exact")
     if "remap = false" not in mixin_text:

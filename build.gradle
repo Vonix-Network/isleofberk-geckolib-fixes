@@ -6,11 +6,18 @@ plugins {
 }
 
 def forgeVersion = project.findProperty('forgeVersion') ?: '40.3.12'
-version = project.findProperty('version') ?: '0.1.0-beta.3'
+version = project.findProperty('version') ?: '1.0.0'
 group = project.findProperty('group') ?: 'network.vonix.isleofberkgeckolibfixes'
 archivesBaseName = project.findProperty('archivesBaseName') ?: 'isleofberk-geckolib-fixes'
 
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+// MixinGradle's annotation processor writes the refmap into build/tmp/compileJava,
+// which Gradle's build cache can restore without the refmap and then the packaged
+// JAR check fails. Never pull compileJava from the cache.
+tasks.named('compileJava').configure {
+    outputs.cacheIf { false }
+}
 
 minecraft {
     mappings channel: 'official', version: '1.18.2'

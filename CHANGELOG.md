@@ -5,10 +5,54 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-`v0.1.0-beta.3` is an experimental beta prerelease. It is not a stable
-release and does not replace GeckoLib or Isle of Berk.
+`v1.0.0` is the first stable release. It does not replace GeckoLib, Isle of
+Berk, or Isle of Berk Deadlock Fix.
 
 ## [Unreleased]
+
+## [1.0.0] - 2026-12-27
+
+### Fixed
+- Repair missing `AnimationController.boneSnapshots` entries immediately before
+  the transition loop (at the `setAnimTime(MolangParser, double)` INVOKE in
+  `AnimationController.process`), instead of at `process` entry and after
+  `saveSnapshotsForAnimation`.
+- This closes the actual crash path for
+  `AnimationController.process(AnimationController.java:479)` (GeckoLib 3.0.57):
+  GeckoLib calls `saveSnapshotsForAnimation` only on the first frame of a
+  transition. On every later frame it skips that call, and it may have already
+  replaced `currentAnimation` at the top of `process` with a same-named
+  animation whose bone list changed (IoB Variant Loader cache reset during a
+  transition, resource reload, or model bone-list rebuild). The previous
+  `process` HEAD hook ran before that replacement and the post-save hook was
+  skipped on ongoing transitions, so the extra bone still produced a null
+  `boneSnapshot` and the `rotationValueX` NPE.
+- Snapshot repair now runs after every `currentAnimation` write in the
+  invocation (name refresh and transition-start poll) and after
+  `saveSnapshotsForAnimation`, so one hook covers transition-start frames,
+  ongoing-transition frames, and every render pass (including the Oculus shadow
+  pass, which merely reaches the code first when shaders are enabled).
+- Missing entries still prefer GeckoLib's collection snapshot and otherwise
+  construct a snapshot from the matched live bone; existing snapshots are never
+  overwritten.
+
+### Changed
+- Version promoted from `1.0.0-rc1` / `0.1.0-beta.3` to `1.0.0` (first
+  non-prerelease; there was no stable 1.0.0 before).
+- Added `docs/ROOT-CAUSE.md` and `docs/EVIDENCE.md` with the bytecode
+  analysis, deterministic reproduction, and A/B proof.
+
+### Verification
+- `Repro.java` against unmodified `geckolib-forge-1.18-3.0.57.jar` reproduces
+  the exact NPE message and stack frames
+  (`AnimationController.java:479` <- `AnimationProcessor.java:69`).
+- Throwaway Forge 40.3.12 dedicated-server harness running real GeckoLib 3.0.57
+  `AnimationProcessor.tickAnimation`: fails with the same NPE without this jar;
+  with `isleofberk-geckolib-fixes-1.0.0.jar` it completes
+  (`TICK1_OK ... TICK2_NO_CRASH`) and logs
+  `Mixing AnimationControllerProcessMixin ... into software.bernie.geckolib3.core.controller.AnimationController`.
+- A physical Minecraft client render with Oculus shaders / the exact modpack was
+  not available in this environment.
 
 ## [0.1.0-beta.3] - 2026-08-26
 
@@ -69,6 +113,7 @@ release and does not replace GeckoLib or Isle of Berk.
 - No GeckoLib or Isle of Berk classes, resources, or JARs inside the artifact.
 - No performance tuning and no claim of broad GeckoLib 3.0.x compatibility.
 
-[Unreleased]: https://github.com/Vonix-Network/isleofberk-geckolib-fixes/compare/v0.1.0-beta.3...HEAD
+[Unreleased]: https://github.com/Vonix-Network/isleofberk-geckolib-fixes/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Vonix-Network/isleofberk-geckolib-fixes/releases/tag/v1.0.0
 [0.1.0-beta.3]: https://github.com/Vonix-Network/isleofberk-geckolib-fixes/releases/tag/v0.1.0-beta.3
 [0.1.0-beta.1]: https://github.com/Vonix-Network/isleofberk-geckolib-fixes/releases/tag/v0.1.0-beta.1

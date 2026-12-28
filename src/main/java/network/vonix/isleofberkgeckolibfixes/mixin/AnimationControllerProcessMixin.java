@@ -28,19 +28,35 @@ import software.bernie.geckolib3.core.snapshot.BoneSnapshot;
  *
  * <p>Upstream {@code AnimationController.process} relies on
  * {@code assert boneSnapshot != null}, which is a no-op on production JVMs.
- * After {@code saveSnapshotsForAnimation}, a bone listed on the current
- * animation can still be missing from {@code boneSnapshots}. The next field
- * read ({@code rotationValueX} and siblings) then throws
- * {@code NullPointerException} on the client render path.</p>
+ * The transition loop reads {@code this.boneSnapshots.get(boneAnimation.boneName)}
+ * and immediately dereferences the result ({@code rotationValueX} and
+ * siblings). GeckoLib 3.0.57 only populates that map when a transition starts
+ * ({@code adjustedTick == 0.0 || isJustStarting}); on every later frame of the
+ * transition the same loop runs without re-saving snapshots.</p>
  *
- * <p>This injects at the exact descriptor of {@code process} at entry and
- * immediately after {@code saveSnapshotsForAnimation}. Missing entries first
- * reuse GeckoLib's collection snapshot and otherwise use a snapshot
- * constructed from the matched live bone, so the original transition loop sees
- * a non-null value even when {@link IBone#getInitialSnapshot()} was never
- * populated or the transition snapshot call was not reached on that frame.
- * Optional/pseudo targets are not used: GeckoLib 3.0.57 is on the compile
- * classpath, so Mixin AP must fail the build if the hook disappears.</p>
+ * <p>The crash therefore happens on an <em>ongoing</em> transition when
+ * {@code currentAnimation} no longer matches the snapshot set that was saved
+ * at transition start - either because {@code getAnimation(...)} at the top of
+ * {@code process} resolved a same-named animation with a different bone list
+ * (animation resource changed under Variant Loader / resource reload) or
+ * because the model's bone list changed under the transition. A render pass
+ * that happens to be the first one in the frame (Oculus shadow pass) simply
+ * reaches this code first; it is not a separate code path.</p>
+ *
+ * <p>The injection sits immediately before {@code setAnimTime(parser, 0.0)},
+ * which in GeckoLib 3.0.57 is the first statement of the
+ * {@code if (currentAnimation != null)} block that owns the transition loop.
+ * At that bytecode location all writes to {@code currentAnimation} in this
+ * invocation have already happened (the animation-name refresh at the top of
+ * {@code process}, and the {@code animationQueue.poll()} at transition start)
+ * and {@code saveSnapshotsForAnimation} has already run for that invocation.
+ * Missing entries are seeded from GeckoLib's collection snapshot when present,
+ * otherwise from the matched live bone. The original loop then always reads a
+ * non-null value.</p>
+ *
+ * <p>Optional/pseudo targets are not used: GeckoLib 3.0.57's private
+ * {@code setAnimTime(MolangParser, double)} is on the compile classpath, so
+ * Mixin AP must fail the build if the hook disappears.</p>
  */
 @Mixin(value = AnimationController.class, remap = false)
 public abstract class AnimationControllerProcessMixin<T extends IAnimatable> {
@@ -53,29 +69,13 @@ public abstract class AnimationControllerProcessMixin<T extends IAnimatable> {
 
     @Inject(
             method = "process(DLsoftware/bernie/geckolib3/core/event/predicate/AnimationEvent;Ljava/util/List;Ljava/util/Map;Lsoftware/bernie/geckolib3/core/molang/MolangParser;Z)V",
-            at = @At("HEAD"),
-            require = 1,
-            remap = false)
-    private void vonix$seedMissingBoneSnapshotsAtProcessStart(
-            double tick,
-            AnimationEvent<T> event,
-            List<IBone> modelRendererList,
-            Map<String, Pair<IBone, BoneSnapshot>> boneSnapshotCollection,
-            MolangParser parser,
-            boolean crashWhenCantFindBone,
-            CallbackInfo ci) {
-        vonix$repairMissingBoneSnapshots(currentAnimation, modelRendererList, boneSnapshotCollection);
-    }
-
-    @Inject(
-            method = "process(DLsoftware/bernie/geckolib3/core/event/predicate/AnimationEvent;Ljava/util/List;Ljava/util/Map;Lsoftware/bernie/geckolib3/core/molang/MolangParser;Z)V",
             at = @At(
                     value = "INVOKE",
-                    target = "Lsoftware/bernie/geckolib3/core/controller/AnimationController;saveSnapshotsForAnimation(Lsoftware/bernie/geckolib3/core/builder/Animation;Ljava/util/Map;)V",
-                    shift = At.Shift.AFTER),
+                    target = "Lsoftware/bernie/geckolib3/core/controller/AnimationController;setAnimTime(Lsoftware/bernie/geckolib3/core/molang/MolangParser;D)V",
+                    shift = At.Shift.BEFORE),
             require = 1,
             remap = false)
-    private void vonix$seedMissingBoneSnapshots(
+    private void vonix$seedMissingBoneSnapshotsBeforeTransitionLoop(
             double tick,
             AnimationEvent<T> event,
             List<IBone> modelRendererList,

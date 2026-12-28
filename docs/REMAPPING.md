@@ -9,7 +9,7 @@ Minecraft class. The production contract is inspectable in the packaged JAR.
 |---|---|---|
 | `net.minecraft.*` members (not used by this Mixin) | Yes (SRG in the Forge 1.18.2 runtime) | would be `true` |
 | `software.bernie.geckolib3.core.controller.AnimationController` | No. GeckoLib ships named bytecode | **`false`** |
-| `saveSnapshotsForAnimation(Animation, Map)` | No. GeckoLib private method, original name | **`false`** |
+| `setAnimTime(MolangParser, double)` | No. GeckoLib private method, original name | **`false`** |
 | `process(double, AnimationEvent, List, Map, MolangParser, boolean)` | No. GeckoLib public method, original name | **`false`** |
 
 ForgeGradle still uses official Mojang mappings for the Minecraft toolchain
@@ -31,10 +31,18 @@ process(DLsoftware/bernie/geckolib3/core/event/predicate/AnimationEvent;Ljava/ut
 Injection:
 
 ```
-INVOKE Lsoftware/bernie/geckolib3/core/controller/AnimationController;saveSnapshotsForAnimation(Lsoftware/bernie/geckolib3/core/builder/Animation;Ljava/util/Map;)V
-shift = AFTER
+INVOKE Lsoftware/bernie/geckolib3/core/controller/AnimationController;setAnimTime(Lsoftware/bernie/geckolib3/core/molang/MolangParser;D)V
+shift = BEFORE
 require = 1
 ```
+
+In GeckoLib 3.0.57 `process`, that call is the first statement of the
+`if (currentAnimation != null)` block that owns the transition loop; it runs
+after the animation-name refresh at the top of `process`, after
+`animationQueue.poll()` at transition start, and after `saveSnapshotsForAnimation`
+when that call occurs. All reads of `AnimationController.boneSnapshots` in
+`process` are inside that block, so this single hook covers every path to line
+479.
 
 `@Pseudo` is intentionally **absent**. GeckoLib 3.0.57 is a compile-only
 dependency, so Mixin annotation processing must fail the candidate build if
@@ -60,25 +68,17 @@ That empty refmap is the production contract for a `remap = false` GeckoLib
 3.0.57 hook, **not** a missing-refmap failure. The file must still exist in
 the JAR so Mixin can load the config.
 
-Gradle `runClient` / `runServer` still set:
+## Dedicated-server apply proof
+
+On the 1.0.0 Forge 40.3.12 harness run with the packaged jar, `debug.log`
+shows:
 
 ```
-mixin.env.remapRefMap=true
-mixin.env.refMapRemappingFile=<project>/build/createSrgToMcp/output.srg
-```
-
-Those properties exist so any future Minecraft-named inject would remap
-correctly in the development environment. They do not rewrite GeckoLib names.
-
-## Dedicated-server vs client apply
-
-`AnimationController` is loaded on dedicated servers (GeckoLib core). Mixin
-debug logs on a dedicated server should still show:
-
-```
+Registering mixin config: isleofberkgeckolibfixes.mixins.json
+Preparing isleofberkgeckolibfixes.mixins.json (1)
 Mixing AnimationControllerProcessMixin from isleofberkgeckolibfixes.mixins.json
 into software.bernie.geckolib3.core.controller.AnimationController
 ```
 
-That log line proves the bytecode hook applied. It does **not** prove the
-client render NPE is gone. See [VALIDATION.md](VALIDATION.md).
+That log line proves the bytecode hook applied. The harness also drives the
+patched `process` and observes the repair. See [EVIDENCE.md](EVIDENCE.md).
